@@ -1,0 +1,70 @@
+name: Android APK bauen
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: TasmoLocal APK kompilieren
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository laden
+        uses: actions/checkout@v4
+
+      - name: Projekt entpacken (falls ZIP hochgeladen wurde)
+        run: |
+          if [ ! -f "settings.gradle" ]; then
+            ZIP_FILE="$(find . -maxdepth 1 -name '*.zip' | head -n 1)"
+            if [ -n "$ZIP_FILE" ]; then
+              echo "ZIP gefunden: $ZIP_FILE – entpacke Projektdateien..."
+              unzip -o "$ZIP_FILE" -x '.github/*'
+            fi
+          fi
+          if [ ! -f "settings.gradle" ]; then
+            echo "FEHLER: settings.gradle nicht gefunden!"
+            ls -la
+            exit 1
+          fi
+
+      - name: Java 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK 35 bereitstellen
+        run: |
+          SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -f "$SDK_MANAGER" ]; then
+            SDK_MANAGER="$(find "$ANDROID_HOME" -name sdkmanager 2>/dev/null | head -n 1)"
+          fi
+          if [ -z "$SDK_MANAGER" ] || [ ! -f "$SDK_MANAGER" ]; then
+            echo "FEHLER: sdkmanager unter $ANDROID_HOME nicht gefunden."
+            exit 1
+          fi
+          yes | "$SDK_MANAGER" --licenses > /dev/null || true
+          "$SDK_MANAGER" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Gradle 8.9 einrichten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: APK bauen (Debug, direkt installierbar)
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: APK benennen
+        run: cp app/build/outputs/apk/debug/app-debug.apk TasmoLocal.apk
+
+      - name: APK als Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: TasmoLocal-APK
+          path: TasmoLocal.apk
+          retention-days: 30
